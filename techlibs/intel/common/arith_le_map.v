@@ -21,8 +21,9 @@ module _80_intel_le_alu (A, B, CI, BI, X, Y, CO);
     (* force_downto *)
     output [Y_WIDTH-1:0] X, Y, CO;
 
-    // 1- and 2-bit adders are no cheaper on a carry chain
-    wire _TECHMAP_FAIL_ = Y_WIDTH <= 2;
+    // narrow adders map at least as well into LUTs, where ABC can merge the
+    // surrounding logic (measured on a USB device design: 4 is the break-even)
+    wire _TECHMAP_FAIL_ = Y_WIDTH <= 4;
 
     (* force_downto *)
     wire [Y_WIDTH-1:0] A_buf, B_buf;

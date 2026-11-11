@@ -50,8 +50,9 @@ struct IntelLeStatPass : public Pass {
 		log("remaining registers are counted both with register packing (sharing an LE\n");
 		log("with an unrelated LUT) and without. The LAB bound accounts for LAB-wide\n");
 		log("register controls: registers with different synchronous clear/load nets\n");
-		log("need separate LABs, and a LAB carries at most two clock/clock-enable pairs\n");
-		log("and two asynchronous clears. Placement and routing can only add to these.\n");
+		log("need separate LABs. The number of clock/enable pairs is reported too (a\n");
+		log("LAB has two; the fitter can move extra enables into LUTs at some cost).\n");
+		log("Placement and routing can only add to these numbers.\n");
 		log("\n");
 		log("    -lab <n>\n");
 		log("        LEs per LAB (default: 10)\n");
@@ -148,10 +149,10 @@ struct IntelLeStatPass : public Pass {
 			int reg_labs = 0;
 			for (auto &it : classes) {
 				auto &rc = it.second;
-				int labs = (rc.regs + lab_size - 1) / lab_size;
-				labs = std::max(labs, (GetSize(rc.clk_ena) + 1) / 2);
-				labs = std::max(labs, (GetSize(rc.aclr) + 1) / 2);
-				reg_labs += labs;
+				// sclr/sload are hard-wired in the dffeas atoms, so their classes
+				// are hard limits; extra clock enables or async clears beyond two
+				// per LAB can still be moved into LUT logic by the fitter
+				reg_labs += (rc.regs + lab_size - 1) / lab_size;
 			}
 			int labs = std::max(reg_labs, (le_pack + lab_size - 1) / lab_size);
 
@@ -163,6 +164,11 @@ struct IntelLeStatPass : public Pass {
 			log("   LUT-only LEs                      %6d\n", lut_only);
 			log("   LEs, with register packing        %6d\n", le_pack);
 			log("   LEs, without register packing     %6d\n", le_nopack);
+			pool<std::pair<SigBit, SigBit>> all_clk_ena;
+			for (auto &it : classes)
+				for (auto &ce : it.second.clk_ena)
+					all_clk_ena.insert(ce);
+			log("   distinct clock/enable pairs       %6d  (2 per LAB; more may cost LUTs)\n", GetSize(all_clk_ena));
 			log("   register classes (sclr/sload)     %6d\n", GetSize(classes));
 			for (auto &it : classes) {
 				if (it.first.first == State::S0 && it.first.second == State::S0)
