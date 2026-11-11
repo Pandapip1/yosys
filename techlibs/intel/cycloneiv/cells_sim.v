@@ -69,6 +69,7 @@ module cycloneiv_lcell_comb
    assign datab_w = datab;
    assign datac_w = datac;
    assign datad_w = datad;
+   assign cin_w   = cin;
 
    function lut_data;
       input [15:0] mask;
