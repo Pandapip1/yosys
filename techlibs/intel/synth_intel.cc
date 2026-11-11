@@ -125,13 +125,17 @@ struct SynthIntelPass : public ScriptPass {
 		log("        LAB-wide signal, so each distinct reset net needs its own LABs;\n");
 		log("        see intel_le_stat for the effect on LE/LAB usage.\n");
 		log("\n");
+		log("    -sclr_min <n>\n");
+		log("        implies -sclr; resets shared by fewer than <n> register bits stay in\n");
+		log("        logic so they don't fragment LABs (default: 8)\n");
+		log("\n");
 		log("The following commands are executed by this synthesis command:\n");
 		help_script();
 		log("\n");
 	}
 
 	string top_opt, family_opt, vout_file, blif_file, lib_family;
-	int les;
+	int les, sclr_min;
 	bool flatten, nobram, dff, nodsp, iopads, sclr, carry;
 
 	void clear_flags() override
@@ -149,6 +153,7 @@ struct SynthIntelPass : public ScriptPass {
 		sclr = false;
 		carry = false;
 		les = 0;
+		sclr_min = 8;
 	}
 
 	void execute(std::vector<std::string> args, RTLIL::Design *design) override
@@ -205,6 +210,11 @@ struct SynthIntelPass : public ScriptPass {
 			}
 			if (args[argidx] == "-carry") {
 				carry = true;
+				continue;
+			}
+			if (args[argidx] == "-sclr_min" && argidx + 1 < args.size()) {
+				sclr = true;
+				sclr_min = atoi(args[++argidx].c_str());
 				continue;
 			}
 			if (args[argidx] == "-sclr") {
@@ -335,6 +345,8 @@ struct SynthIntelPass : public ScriptPass {
 		}
 
 		if (check_label("map_ffs")) {
+			if (sclr || help_mode)
+				run(help_mode ? string("intel_sclr_groups -min <n>") : stringf("intel_sclr_groups -min %d", sclr_min), "(if -sclr)");
 			if (help_mode)
 				run("dfflegalize -cell $_DFFE_PN0P_ 01 [-cell $_SDFFCE_PP0P_ 01]", "(sclr cell only with -sclr)");
 			else

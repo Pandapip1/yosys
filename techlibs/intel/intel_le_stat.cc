@@ -17,6 +17,8 @@
 
 #include "kernel/yosys.h"
 #include "kernel/sigtools.h"
+#include "kernel/ff.h"
+#include "kernel/ffinit.h"
 
 USING_YOSYS_NAMESPACE
 PRIVATE_NAMESPACE_BEGIN
@@ -183,5 +185,75 @@ struct IntelLeStatPass : public Pass {
 		}
 	}
 } IntelLeStatPass;
+
+// Synchronous clear is LAB-wide on these parts: every register in a LAB shares
+// one sclr net.  Mapping a reset onto sclr only pays off when enough registers
+// share that reset to fill LABs; for small groups it fragments LABs, so turn
+// their reset back into logic before synth_intel -sclr maps the rest.
+struct IntelSclrGroupsPass : public Pass {
+	IntelSclrGroupsPass() : Pass("intel_sclr_groups", "keep only large synchronous-reset groups for LE sclr") {}
+
+	void help() override
+	{
+		//   |---v---|---v---|---v---|---v---|---v---|---v---|---v---|---v---|---v---|---v---|
+		log("\n");
+		log("    intel_sclr_groups [-min <n>] [selection]\n");
+		log("\n");
+		log("Group flip-flops with a synchronous reset by their reset signal and turn the\n");
+		log("reset into logic (as dffunmap -srst-only does) for groups of fewer than <n>\n");
+		log("register bits (default: 8). Used by synth_intel -sclr, since an LE's\n");
+		log("synchronous clear is shared by the whole LAB.\n");
+		log("\n");
+	}
+
+	void execute(std::vector<std::string> args, RTLIL::Design *design) override
+	{
+		int min_group = 8;
+		size_t argidx;
+		for (argidx = 1; argidx < args.size(); argidx++) {
+			if (args[argidx] == "-min" && argidx + 1 < args.size()) {
+				min_group = atoi(args[++argidx].c_str());
+				continue;
+			}
+			break;
+		}
+		extra_args(args, argidx, design);
+		log_header(design, "Executing INTEL_SCLR_GROUPS pass (min group %d).\n", min_group);
+
+		for (auto module : design->selected_modules()) {
+			SigMap sigmap(module);
+			FfInitVals initvals(&sigmap, module);
+			dict<std::pair<SigBit, bool>, std::vector<Cell*>> groups;
+			dict<std::pair<SigBit, bool>, int> bits;
+
+			for (auto cell : module->selected_cells()) {
+				if (!cell->is_builtin_ff())
+					continue;
+				FfData ff(&initvals, cell);
+				if (!ff.has_clk || !ff.has_srst)
+					continue;
+				auto key = std::make_pair(sigmap(ff.sig_srst[0]), ff.pol_srst);
+				groups[key].push_back(cell);
+				bits[key] += ff.width;
+			}
+
+			int kept = 0, unmapped = 0;
+			for (auto &it : groups) {
+				if (bits.at(it.first) >= min_group) {
+					kept += bits.at(it.first);
+					continue;
+				}
+				for (auto cell : it.second) {
+					FfData ff(&initvals, cell);
+					unmapped += ff.width;
+					ff.unmap_srst();
+					ff.emit();
+				}
+			}
+			log("  %d reset groups: %d register bits keep sclr, %d get the reset in logic\n",
+					GetSize(groups), kept, unmapped);
+		}
+	}
+} IntelSclrGroupsPass;
 
 PRIVATE_NAMESPACE_END
