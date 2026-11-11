@@ -104,13 +104,19 @@ struct SynthIntelPass : public ScriptPass {
 		log("    -noflatten\n");
 		log("        do not flatten design before synthesis\n");
 		log("\n");
+		log("    -sclr\n");
+		log("        map synchronous resets (to zero) onto the sclr input of the LE\n");
+		log("        register instead of building them from LUT logic. sclr is a\n");
+		log("        LAB-wide signal, so each distinct reset net needs its own LABs;\n");
+		log("        see intel_le_stat for the effect on LE/LAB usage.\n");
+		log("\n");
 		log("The following commands are executed by this synthesis command:\n");
 		help_script();
 		log("\n");
 	}
 
 	string top_opt, family_opt, vout_file, blif_file;
-	bool flatten, nobram, dff, nodsp, iopads;
+	bool flatten, nobram, dff, nodsp, iopads, sclr;
 
 	void clear_flags() override
 	{
@@ -123,6 +129,7 @@ struct SynthIntelPass : public ScriptPass {
 		dff = false;
 		nodsp = false;
 		iopads = false;
+		sclr = false;
 	}
 
 	void execute(std::vector<std::string> args, RTLIL::Design *design) override
@@ -171,6 +178,10 @@ struct SynthIntelPass : public ScriptPass {
 			}
 			if (args[argidx] == "-nobram") {
 				nobram = true;
+				continue;
+			}
+			if (args[argidx] == "-sclr") {
+				sclr = true;
 				continue;
 			}
 			if (args[argidx] == "-noflatten") {
@@ -283,7 +294,10 @@ struct SynthIntelPass : public ScriptPass {
 		}
 
 		if (check_label("map_ffs")) {
-			run("dfflegalize -cell $_DFFE_PN0P_ 01");
+			if (help_mode)
+				run("dfflegalize -cell $_DFFE_PN0P_ 01 [-cell $_SDFFCE_PP0P_ 01]", "(sclr cell only with -sclr)");
+			else
+				run(string("dfflegalize -cell $_DFFE_PN0P_ 01") + (sclr ? " -cell $_SDFFCE_PP0P_ 01" : ""));
 			run("techmap -map +/intel/common/ff_map.v");
 		}
 
