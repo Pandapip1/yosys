@@ -1,0 +1,28 @@
+read_verilog sclr.v
+design -save read
+
+# -sclr: the clear goes to the register's sclr pin
+hierarchy -top sclr_counter
+proc
+equiv_opt -async2sync -assert -map +/intel/max10/cells_sim.v synth_intel -family max10 -sclr # equivalency check
+design -load postopt
+cd sclr_counter
+select -assert-count 8 t:dffeas
+select -assert-count 8 w:clr %co:+[sclr] t:dffeas %i
+
+# clear with priority over the enable still maps (enable widened in logic)
+design -load read
+hierarchy -top sclr_over_en
+proc
+equiv_opt -async2sync -assert -map +/intel/max10/cells_sim.v synth_intel -family max10 -sclr # equivalency check
+design -load postopt
+cd sclr_over_en
+select -assert-count 4 t:dffeas
+
+# without -sclr the clear stays in LUTs
+design -load read
+hierarchy -top sclr_counter
+proc
+synth_intel -family max10
+cd sclr_counter
+select -assert-none w:clr %co:+[sclr] t:dffeas %i

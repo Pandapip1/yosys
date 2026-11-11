@@ -1,0 +1,6 @@
+read_verilog ../common/counter.v
+hierarchy -top top
+proc
+synth_intel -family maxii -carry -les 240
+cd top
+intel_le_stat -les 16

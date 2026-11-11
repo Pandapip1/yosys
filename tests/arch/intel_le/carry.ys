@@ -1,0 +1,10 @@
+read_verilog ../common/counter.v
+hierarchy -top top
+proc
+flatten
+equiv_opt -assert -async2sync -map +/intel/max10/cells_sim.v synth_intel -family max10 -carry # equivalency check
+design -load postopt
+cd top
+select -assert-count 8 t:dffeas
+# 8 arithmetic-mode LEs on the chain (the first one may be a constant-carry start)
+select -assert-min 8 t:fiftyfivenm_lcell_comb r:sum_lutc_input=cin %i

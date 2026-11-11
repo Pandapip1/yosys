@@ -22,6 +22,7 @@ MK_TEST_DIRS += ./arch/gatemate
 MK_TEST_DIRS += ./arch/gowin
 MK_TEST_DIRS += ./arch/ice40
 MK_TEST_DIRS += ./arch/intel_alm
+MK_TEST_DIRS += ./arch/intel_le
 MK_TEST_DIRS += ./arch/machxo2
 MK_TEST_DIRS += ./arch/microchip
 MK_TEST_DIRS += ./arch/nanoxplore
