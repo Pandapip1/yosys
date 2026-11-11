@@ -115,7 +115,7 @@ endmodule // fiftyfivenm_lcell_comb
 
 /* Altera D Flip-Flop Primitive */
 module dffeas
-  (output q,
+  (output reg q,
    input d, clk, clrn, prn, ena,
    input asdata, aload, sclr, sload);
 
@@ -123,18 +123,22 @@ module dffeas
    parameter power_up="dontcare";
    parameter is_wysiwyg="false";
 
-   reg   q_tmp;
-   wire  reset;
-   reg [7:0] debug_net;
+   // LE register: clrn, prn and aload act asynchronously.  The clock enable
+   // gates the clock, so sclr and sload only take effect while ena is high
+   // (MAX II handbook: deasserting the clock enable turns off the LAB clock);
+   // sclr has priority over sload, which loads asdata (as in MISTRAL_FF).
+   initial q = (power_up == "high") ? 1'b1 : 1'b0;
 
-   assign reset       = (prn && sclr && ~clrn && ena);
-   assign q           = q_tmp & 1'b1;
-
-   always @(posedge clk, posedge aload) begin
-      if(reset)        q_tmp <= 0;
-      else q_tmp <= d;
+   always @(posedge clk, negedge clrn, negedge prn, posedge aload) begin
+      if (!clrn)       q <= 1'b0;
+      else if (!prn)   q <= 1'b1;
+      else if (aload)  q <= asdata;
+      else if (ena) begin
+         if (sclr)       q <= 1'b0;
+         else if (sload) q <= asdata;
+         else            q <= d;
+      end
    end
-   assign q = q_tmp;
 
 endmodule // dffeas
 
