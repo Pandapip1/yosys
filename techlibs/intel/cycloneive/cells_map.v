@@ -71,3 +71,9 @@ module \$lut (A, Y);
    endgenerate
 
 endmodule
+
+// Arithmetic-mode LE from synth_intel -carry: combout = A ^ B ^ cin (upper
+// mask half, datad = 1), cout = majority(A, B, cin) (lower half)
+module \$__INTEL_LE_ARITH (input A, B, CI, output SO, CO);
+   cycloneive_lcell_comb #(.lut_mask(16'h96E8), .sum_lutc_input("cin")) _TECHMAP_REPLACE_ (.combout(SO), .cout(CO), .dataa(A), .datab(B), .datac(1'b1), .datad(1'b1), .cin(CI));
+endmodule
