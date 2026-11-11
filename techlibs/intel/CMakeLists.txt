@@ -1,5 +1,6 @@
 yosys_pass(synth_intel
 	synth_intel.cc
+	intel_le_stat.cc
 	REQUIRES
 		abc
 		abc9
@@ -38,6 +39,8 @@ yosys_pass(synth_intel
 		common/brams_m9k.txt
 		common/brams_map_m9k.v
 		common/ff_map.v
+		common/arith_le_box.v
+		common/arith_le_map.v
 
 		max10/cells_sim.v
 		max10/cells_map.v

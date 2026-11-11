@@ -49,6 +49,10 @@ struct SynthIntelPass : public ScriptPass {
 				{"cyclone10lp", {
 					"Cyclone 10LP",
 					{"+/intel/cyclone10lp/cells_sim.v", "+/intel/common/m9k_bb.v", "+/intel/common/altpll_bb.v"}
+				}},
+				{"maxii", {
+					"MAX II (estimation only)",
+					{"+/intel/max10/cells_sim.v"}
 				}}
 			}
 		});
@@ -62,12 +66,19 @@ struct SynthIntelPass : public ScriptPass {
 		log("\n");
 		log("This command runs synthesis for Intel FPGAs.\n");
 		log("\n");
-		log("    -family <max10 | cyclone10lp | cycloneiv | cycloneive>\n");
+		log("    -family <max10 | cyclone10lp | cycloneiv | cycloneive | maxii>\n");
 		log("        generate the synthesis netlist for the specified family.\n");
 		log("        MAX10 is the default target if no family argument specified.\n");
 		log("        For Cyclone IV GX devices, use cycloneiv argument; for Cyclone IV E, use\n");
 		log("        cycloneive. For Cyclone V and Cyclone 10 GX, use the synth_intel_alm\n");
 		log("        backend instead.\n");
+		log("        maxii is for resource estimation only: MAX II LEs (4-input LUT and a\n");
+		log("        register with the same LAB-wide controls) are modelled with MAX 10\n");
+		log("        cells, there is no block RAM or DSP, and -vqm is not available.\n");
+		log("\n");
+		log("    -les <n>\n");
+		log("        compare the intel_le_stat estimate against a device of <n> LEs\n");
+		log("        (e.g. 240 for an EPM240)\n");
 		log("\n");
 		log("    -top <module>\n");
 		log("        use the specified module as top module (default='top')\n");
@@ -104,6 +115,10 @@ struct SynthIntelPass : public ScriptPass {
 		log("    -noflatten\n");
 		log("        do not flatten design before synthesis\n");
 		log("\n");
+		log("    -carry\n");
+		log("        map adders, subtractors and counters (wider than 2 bits) onto LE\n");
+		log("        carry chains, one arithmetic-mode LE per bit\n");
+		log("\n");
 		log("    -sclr\n");
 		log("        map synchronous resets (to zero) onto the sclr input of the LE\n");
 		log("        register instead of building them from LUT logic. sclr is a\n");
@@ -115,13 +130,15 @@ struct SynthIntelPass : public ScriptPass {
 		log("\n");
 	}
 
-	string top_opt, family_opt, vout_file, blif_file;
-	bool flatten, nobram, dff, nodsp, iopads, sclr;
+	string top_opt, family_opt, vout_file, blif_file, lib_family;
+	int les;
+	bool flatten, nobram, dff, nodsp, iopads, sclr, carry;
 
 	void clear_flags() override
 	{
 		top_opt = "-auto-top";
 		family_opt = "max10";
+		lib_family = "max10";
 		vout_file = "";
 		blif_file = "";
 		flatten = true;
@@ -130,6 +147,8 @@ struct SynthIntelPass : public ScriptPass {
 		nodsp = false;
 		iopads = false;
 		sclr = false;
+		carry = false;
+		les = 0;
 	}
 
 	void execute(std::vector<std::string> args, RTLIL::Design *design) override
@@ -180,6 +199,14 @@ struct SynthIntelPass : public ScriptPass {
 				nobram = true;
 				continue;
 			}
+			if (args[argidx] == "-les" && argidx + 1 < args.size()) {
+				les = atoi(args[++argidx].c_str());
+				continue;
+			}
+			if (args[argidx] == "-carry") {
+				carry = true;
+				continue;
+			}
 			if (args[argidx] == "-sclr") {
 				sclr = true;
 				continue;
@@ -205,11 +232,20 @@ struct SynthIntelPass : public ScriptPass {
 		if (family_opt != "max10" &&
 		    family_opt != "cycloneiv" &&
 		    family_opt != "cycloneive" &&
-		    family_opt != "cyclone10lp")
+		    family_opt != "cyclone10lp" &&
+		    family_opt != "maxii")
 			log_cmd_error("Invalid or no family specified: '%s'\n", family_opt);
 
 		if (family_opt != "max10")
 			nodsp = true;
+
+		// cell library used for the family (MAX II is modelled with MAX 10 cells)
+		lib_family = family_opt == "maxii" ? "max10" : family_opt;
+		if (family_opt == "maxii") {
+			nobram = true;
+			if (!vout_file.empty())
+				log_cmd_error("-vqm is not supported for -family maxii (estimation only).\n");
+		}
 
 		log_header(design, "Executing SYNTH_INTEL pass.\n");
 		log_push();
@@ -223,7 +259,10 @@ struct SynthIntelPass : public ScriptPass {
 	{
 		if (check_label("begin")) {
 			if (check_label("family"))
-				run(stringf("read_verilog -sv -lib +/intel/%s/cells_sim.v", family_opt));
+				run(stringf("read_verilog -sv -lib +/intel/%s/cells_sim.v", lib_family));
+
+			if (carry || help_mode)
+				run("read_verilog -specify -lib -icells +/intel/common/arith_le_box.v", "(if -carry)");
 
 			// Misc and common cells
 			run("read_verilog -sv -lib +/intel/common/m9k_bb.v");
@@ -266,6 +305,8 @@ struct SynthIntelPass : public ScriptPass {
 			} else {
 				run("alumacc");
 			}
+			if (carry || help_mode)
+				run("techmap -map +/intel/common/arith_le_map.v", "(if -carry)");
 			run("opt");
 			run("memory -nomap");
 			run("opt_clean");
@@ -312,13 +353,14 @@ struct SynthIntelPass : public ScriptPass {
 		if (check_label("map_cells")) {
 			if (iopads || help_mode)
 				run("iopadmap -bits -outpad $__outpad I:O -inpad $__inpad O:I A:top", "(if -iopads)");
-			run(stringf("techmap -map +/intel/%s/cells_map.v", family_opt));
+			run(stringf("techmap -map +/intel/%s/cells_map.v", lib_family));
 			run("clean -purge");
 		}
 
 		if (check_label("check")) {
 			run("hierarchy -check");
 			run("stat");
+			run(les > 0 ? stringf("intel_le_stat -les %d", les) : string("intel_le_stat"));
 			run("check -noinit");
 			run("blackbox =A:whitebox");
 		}
