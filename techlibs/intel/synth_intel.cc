@@ -72,9 +72,9 @@ struct SynthIntelPass : public ScriptPass {
 		log("        For Cyclone IV GX devices, use cycloneiv argument; for Cyclone IV E, use\n");
 		log("        cycloneive. For Cyclone V and Cyclone 10 GX, use the synth_intel_alm\n");
 		log("        backend instead.\n");
-		log("        maxii is for resource estimation only: MAX II LEs (4-input LUT and a\n");
-		log("        register with the same LAB-wide controls) are modelled with MAX 10\n");
-		log("        cells, there is no block RAM or DSP, and -vqm is not available.\n");
+		log("        maxii maps through MAX 10 cells (same 4-input LUT and register\n");
+		log("        controls), then intel_maxii_pack turns them into maxii_lcell atoms\n");
+		log("        for -vqm. No block RAM, DSP or carry chains (-carry) yet.\n");
 		log("\n");
 		log("    -les <n>\n");
 		log("        compare the intel_le_stat estimate against a device of <n> LEs\n");
@@ -253,8 +253,8 @@ struct SynthIntelPass : public ScriptPass {
 		lib_family = family_opt == "maxii" ? "max10" : family_opt;
 		if (family_opt == "maxii") {
 			nobram = true;
-			if (!vout_file.empty())
-				log_cmd_error("-vqm is not supported for -family maxii (estimation only).\n");
+			if (carry)
+				log_cmd_error("-carry is not supported for -family maxii (MAX II carry chains differ).\n");
 		}
 
 		log_header(design, "Executing SYNTH_INTEL pass.\n");
@@ -378,6 +378,8 @@ struct SynthIntelPass : public ScriptPass {
 		}
 
 		if (check_label("vqm")) {
+			if ((!vout_file.empty() && family_opt == "maxii") || help_mode)
+				run("intel_maxii_pack; splitnets; opt_clean -purge; setundef -zero", "(for -family maxii)");
 			if (!vout_file.empty() || help_mode)
 				run(stringf("write_verilog -attr2comment -defparam -nohex -decimal -renameprefix syn_ %s",
 					    help_mode ? "<file-name>" : vout_file));

@@ -1,6 +1,7 @@
 yosys_pass(synth_intel
 	synth_intel.cc
 	intel_le_stat.cc
+	maxii_pack.cc
 	REQUIRES
 		abc
 		abc9
