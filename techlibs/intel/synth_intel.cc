@@ -121,10 +121,11 @@ struct SynthIntelPass : public ScriptPass {
 		log("        script instead of abc9 -W 300); useful for small CPLDs/FPGAs\n");
 		log("\n");
 		log("    -depth <n>\n");
-		log("        map for at most <n> LUT levels between registers/ports and recover\n");
-		log("        area under that constraint (if -D with area recovery, then mfs2,\n");
-		log("        four rounds). ABC can't meet targets below its best possible depth\n");
-		log("        and then returns that depth. Overrides -area.\n");
+		log("        two-pass mapping for speed under an area budget: first the -area\n");
+		log("        mapping, then re-map that result for at most <n> LUT levels between\n");
+		log("        registers/ports with area recovery (if -D, mfs2). Starting from the\n");
+		log("        size optimum keeps the LUT count close to it. ABC can't go below its\n");
+		log("        best possible depth and returns that depth instead.\n");
 		log("\n");
 		log("    -abc_seed <n>\n");
 		log("        randomly reorder the logic before -area/-depth mapping (ABC permute\n");
@@ -391,16 +392,7 @@ struct SynthIntelPass : public ScriptPass {
 				run("techmap", "(if -area or -depth)");
 				run("opt -fast", "(if -area or -depth)");
 			}
-			if (depth > 0 || help_mode) {
-				// inline ABC script: ',' becomes ' ' and ';' separates commands
-				std::string script = "+strash;";
-				if (abc_seed > 0)
-					script += stringf("permute,-S,%d;strash;", abc_seed);
-				script += "&get,-n;&fraig,-x;&put;scorr;dc2;dc2";
-				for (int i = 0; i < 4; i++)
-					script += stringf(";strash;dch,-f;if,-K,4,-D,%d,-F,4,-A,4;mfs2", help_mode ? 0 : depth);
-				run(help_mode ? string("abc -lut 4 -script <depth-constrained script>") : "abc -lut 4 -script " + script, "(if -depth)");
-			} else if (area) {
+			if (area || depth > 0 || help_mode) {
 				std::string file = proc_share_dirname() + "intel/common/abc_area.script";
 				if (abc_seed > 0) {
 					// prepend the permutation to the area script
@@ -410,7 +402,20 @@ struct SynthIntelPass : public ScriptPass {
 					out << "strash\npermute -S " << abc_seed << "\n" << in.rdbuf();
 					file = tmp;
 				}
-				run("abc -lut 4 -script " + file, "(if -area)");
+				run("abc -lut 4 -script " + file, "(if -area or -depth)");
+			}
+			if (depth > 0 || help_mode) {
+				// Second pass, starting from the area-optimized structure: lower
+				// the LUTs back to gates and re-map under a depth constraint with
+				// area recovery.  Starting from the size optimum keeps the result
+				// near it (a direct depth-first mapping lands 5-20 LUTs higher).
+				run("lut2mux", "(if -depth)");
+				run("opt -fast", "(if -depth)");
+				// inline ABC script: ',' becomes ' ' and ';' separates commands
+				std::string script = "+";
+				for (int i = 0; i < 2; i++)
+					script += stringf("%sstrash;dch,-f;if,-K,4,-D,%d,-F,4,-A,4;mfs2", i ? ";" : "", help_mode ? 0 : depth);
+				run(help_mode ? string("abc -lut 4 -script <depth-constrained script>") : "abc -lut 4 -script " + script, "(if -depth)");
 			}
 			if ((!area && depth == 0) || help_mode)
 				run("abc9 -lut 4 -W 300" + string(dff ? " -dff" : ""), "(unless -area or -depth)");
