@@ -127,6 +127,10 @@ struct SynthIntelPass : public ScriptPass {
 		log("        size optimum keeps the LUT count close to it. ABC can't go below its\n");
 		log("        best possible depth and returns that depth instead.\n");
 		log("\n");
+		log("    -depth_direct\n");
+		log("        with -depth, skip the area pass and map for depth directly (with area\n");
+		log("        recovery). Usually larger, but a different starting point for a search.\n");
+		log("\n");
 		log("    -abc_seed <n>\n");
 		log("        randomly reorder the logic before -area/-depth mapping (ABC permute\n");
 		log("        -S <n>). Heuristic LUT mapping depends on that order, so different\n");
@@ -154,6 +158,7 @@ struct SynthIntelPass : public ScriptPass {
 
 	string top_opt, family_opt, vout_file, blif_file, lib_family;
 	int les, sclr_min, depth, abc_seed;
+	bool depth_direct;
 	bool flatten, nobram, dff, nodsp, iopads, sclr, carry, area;
 
 	void clear_flags() override
@@ -175,6 +180,7 @@ struct SynthIntelPass : public ScriptPass {
 		sclr_min = 8;
 		depth = 0;
 		abc_seed = 0;
+		depth_direct = false;
 	}
 
 	void execute(std::vector<std::string> args, RTLIL::Design *design) override
@@ -231,6 +237,10 @@ struct SynthIntelPass : public ScriptPass {
 			}
 			if (args[argidx] == "-depth" && argidx + 1 < args.size()) {
 				depth = atoi(args[++argidx].c_str());
+				continue;
+			}
+			if (args[argidx] == "-depth_direct") {
+				depth_direct = true;
 				continue;
 			}
 			if (args[argidx] == "-abc_seed" && argidx + 1 < args.size()) {
@@ -392,7 +402,8 @@ struct SynthIntelPass : public ScriptPass {
 				run("techmap", "(if -area or -depth)");
 				run("opt -fast", "(if -area or -depth)");
 			}
-			if (area || depth > 0 || help_mode) {
+			bool area_pass = area || (depth > 0 && !depth_direct);
+			if (area_pass || help_mode) {
 				std::string file = proc_share_dirname() + "intel/common/abc_area.script";
 				if (abc_seed > 0) {
 					// prepend the permutation to the area script
@@ -409,10 +420,14 @@ struct SynthIntelPass : public ScriptPass {
 				// the LUTs back to gates and re-map under a depth constraint with
 				// area recovery.  Starting from the size optimum keeps the result
 				// near it (a direct depth-first mapping lands 5-20 LUTs higher).
-				run("lut2mux", "(if -depth)");
-				run("opt -fast", "(if -depth)");
+				if (area_pass) {
+					run("lut2mux", "(if -depth)");
+					run("opt -fast", "(if -depth)");
+				}
 				// inline ABC script: ',' becomes ' ' and ';' separates commands
 				std::string script = "+";
+				if (!area_pass && abc_seed > 0)
+					script += stringf("strash;permute,-S,%d;", abc_seed);
 				for (int i = 0; i < 2; i++)
 					script += stringf("%sstrash;dch,-f;if,-K,4,-D,%d,-F,4,-A,4;mfs2", i ? ";" : "", help_mode ? 0 : depth);
 				run(help_mode ? string("abc -lut 4 -script <depth-constrained script>") : "abc -lut 4 -script " + script, "(if -depth)");
