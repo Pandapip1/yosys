@@ -19,6 +19,7 @@
  */
 
 #include "kernel/celltypes.h"
+#include <fstream>
 #include "kernel/log.h"
 #include "kernel/register.h"
 #include "kernel/rtlil.h"
@@ -119,6 +120,18 @@ struct SynthIntelPass : public ScriptPass {
 		log("        map LUTs for area instead of delay (abc with an area-recovery\n");
 		log("        script instead of abc9 -W 300); useful for small CPLDs/FPGAs\n");
 		log("\n");
+		log("    -depth <n>\n");
+		log("        map for at most <n> LUT levels between registers/ports and recover\n");
+		log("        area under that constraint (if -D with area recovery, then mfs2,\n");
+		log("        four rounds). ABC can't meet targets below its best possible depth\n");
+		log("        and then returns that depth. Overrides -area.\n");
+		log("\n");
+		log("    -abc_seed <n>\n");
+		log("        randomly reorder the logic before -area/-depth mapping (ABC permute\n");
+		log("        -S <n>). Heuristic LUT mapping depends on that order, so different\n");
+		log("        seeds give different (equivalent) netlists; useful to search for one\n");
+		log("        that fits. 0 (default) keeps the original order.\n");
+		log("\n");
 		log("    -carry\n");
 		log("        map adders, subtractors and counters (wider than 2 bits) onto LE\n");
 		log("        carry chains, one arithmetic-mode LE per bit\n");
@@ -139,7 +152,7 @@ struct SynthIntelPass : public ScriptPass {
 	}
 
 	string top_opt, family_opt, vout_file, blif_file, lib_family;
-	int les, sclr_min;
+	int les, sclr_min, depth, abc_seed;
 	bool flatten, nobram, dff, nodsp, iopads, sclr, carry, area;
 
 	void clear_flags() override
@@ -159,6 +172,8 @@ struct SynthIntelPass : public ScriptPass {
 		area = false;
 		les = 0;
 		sclr_min = 8;
+		depth = 0;
+		abc_seed = 0;
 	}
 
 	void execute(std::vector<std::string> args, RTLIL::Design *design) override
@@ -211,6 +226,14 @@ struct SynthIntelPass : public ScriptPass {
 			}
 			if (args[argidx] == "-les" && argidx + 1 < args.size()) {
 				les = atoi(args[++argidx].c_str());
+				continue;
+			}
+			if (args[argidx] == "-depth" && argidx + 1 < args.size()) {
+				depth = atoi(args[++argidx].c_str());
+				continue;
+			}
+			if (args[argidx] == "-abc_seed" && argidx + 1 < args.size()) {
+				abc_seed = atoi(args[++argidx].c_str());
 				continue;
 			}
 			if (args[argidx] == "-area") {
@@ -364,14 +387,33 @@ struct SynthIntelPass : public ScriptPass {
 		}
 
 		if (check_label("map_luts")) {
-			if (area || help_mode) {
-				run("techmap", "(if -area)");
-				run("opt -fast", "(if -area)");
-				run("abc -lut 4 -script " + (help_mode ? string("<share>/intel/common/abc_area.script") :
-						proc_share_dirname() + "intel/common/abc_area.script"), "(if -area)");
+			if (area || depth > 0 || help_mode) {
+				run("techmap", "(if -area or -depth)");
+				run("opt -fast", "(if -area or -depth)");
 			}
-			if (!area || help_mode)
-				run("abc9 -lut 4 -W 300" + string(dff ? " -dff" : ""), "(unless -area)");
+			if (depth > 0 || help_mode) {
+				// inline ABC script: ',' becomes ' ' and ';' separates commands
+				std::string script = "+strash;";
+				if (abc_seed > 0)
+					script += stringf("permute,-S,%d;strash;", abc_seed);
+				script += "&get,-n;&fraig,-x;&put;scorr;dc2;dc2";
+				for (int i = 0; i < 4; i++)
+					script += stringf(";strash;dch,-f;if,-K,4,-D,%d,-F,4,-A,4;mfs2", help_mode ? 0 : depth);
+				run(help_mode ? string("abc -lut 4 -script <depth-constrained script>") : "abc -lut 4 -script " + script, "(if -depth)");
+			} else if (area) {
+				std::string file = proc_share_dirname() + "intel/common/abc_area.script";
+				if (abc_seed > 0) {
+					// prepend the permutation to the area script
+					std::string tmp = get_base_tmpdir() + stringf("/yosys-abc-area-%d.script", abc_seed);
+					std::ifstream in(file);
+					std::ofstream out(tmp);
+					out << "strash\npermute -S " << abc_seed << "\n" << in.rdbuf();
+					file = tmp;
+				}
+				run("abc -lut 4 -script " + file, "(if -area)");
+			}
+			if ((!area && depth == 0) || help_mode)
+				run("abc9 -lut 4 -W 300" + string(dff ? " -dff" : ""), "(unless -area or -depth)");
 			run("clean");
 			run("opt -fast");
 			run("autoname");
