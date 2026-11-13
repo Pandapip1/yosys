@@ -1,0 +1,25 @@
+# Area-oriented 4-LUT mapping for synth_intel -area (two rounds of choice-based
+# mapping with area recovery, don't-care optimization and LUT packing).
+# Found on a USB device design for MAX II: 229-231 LUTs vs 249-259 with the
+# default delay-oriented abc9 mapping.
+strash
+&get -n
+&fraig -x
+&put
+scorr
+dc2
+dc2
+strash
+&get -n
+&dch -f
+&if -K 4 -a
+&mfs
+&put
+lutpack -S 1
+strash
+&get -n
+&dch -f
+&if -K 4 -a
+&mfs
+&put
+lutpack -S 1

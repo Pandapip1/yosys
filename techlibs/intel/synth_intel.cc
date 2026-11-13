@@ -115,6 +115,10 @@ struct SynthIntelPass : public ScriptPass {
 		log("    -noflatten\n");
 		log("        do not flatten design before synthesis\n");
 		log("\n");
+		log("    -area\n");
+		log("        map LUTs for area instead of delay (abc with an area-recovery\n");
+		log("        script instead of abc9 -W 300); useful for small CPLDs/FPGAs\n");
+		log("\n");
 		log("    -carry\n");
 		log("        map adders, subtractors and counters (wider than 2 bits) onto LE\n");
 		log("        carry chains, one arithmetic-mode LE per bit\n");
@@ -136,7 +140,7 @@ struct SynthIntelPass : public ScriptPass {
 
 	string top_opt, family_opt, vout_file, blif_file, lib_family;
 	int les, sclr_min;
-	bool flatten, nobram, dff, nodsp, iopads, sclr, carry;
+	bool flatten, nobram, dff, nodsp, iopads, sclr, carry, area;
 
 	void clear_flags() override
 	{
@@ -152,6 +156,7 @@ struct SynthIntelPass : public ScriptPass {
 		iopads = false;
 		sclr = false;
 		carry = false;
+		area = false;
 		les = 0;
 		sclr_min = 8;
 	}
@@ -206,6 +211,10 @@ struct SynthIntelPass : public ScriptPass {
 			}
 			if (args[argidx] == "-les" && argidx + 1 < args.size()) {
 				les = atoi(args[++argidx].c_str());
+				continue;
+			}
+			if (args[argidx] == "-area") {
+				area = true;
 				continue;
 			}
 			if (args[argidx] == "-carry") {
@@ -355,7 +364,14 @@ struct SynthIntelPass : public ScriptPass {
 		}
 
 		if (check_label("map_luts")) {
-			run("abc9 -lut 4 -W 300" + string(dff ? " -dff" : ""));
+			if (area || help_mode) {
+				run("techmap", "(if -area)");
+				run("opt -fast", "(if -area)");
+				run("abc -lut 4 -script " + (help_mode ? string("<share>/intel/common/abc_area.script") :
+						proc_share_dirname() + "intel/common/abc_area.script"), "(if -area)");
+			}
+			if (!area || help_mode)
+				run("abc9 -lut 4 -W 300" + string(dff ? " -dff" : ""), "(unless -area)");
 			run("clean");
 			run("opt -fast");
 			run("autoname");

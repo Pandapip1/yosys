@@ -220,6 +220,12 @@ struct MaxiiPackPass : public Pass {
 			for (auto c : luts) module->remove(c);
 			for (auto c : ffs) module->remove(c);
 
+			for (auto cell : module->cells())
+				if (cell->type != id_le && cell->type.begins_with("$"))
+					log_error("%s: cell %s of type %s can't be written to a MAX II VQM netlist.\n",
+							tw.unescaped_str(module->name).c_str(), tw.unescaped_str(cell->name).c_str(),
+							tw.unescaped_str(cell->type).c_str());
+
 			log("  %s: %d LUT+register LEs, %d LUT-only LEs, %d register-only LEs (%d total)\n",
 					tw.unescaped_str(module->name).c_str(), n_paired, n_lut_only, n_reg_only,
 					n_paired + n_lut_only + n_reg_only);

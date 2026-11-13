@@ -41,6 +41,7 @@ yosys_pass(synth_intel
 		common/brams_map_m9k.v
 		common/ff_map.v
 		common/arith_le_box.v
+		common/abc_area.script
 		common/arith_le_map.v
 
 		max10/cells_sim.v
