@@ -390,10 +390,15 @@ struct SynthIntelPass : public ScriptPass {
 		if (check_label("map_ffs")) {
 			if (sclr || help_mode)
 				run(help_mode ? string("intel_sclr_groups -min <n>") : stringf("intel_sclr_groups -min %d", sclr_min), "(if -sclr)");
+			// MAX II registers always power up low: there is no power-up-high
+			// configuration bit, and Quartus silently ignores power_up "high" on
+			// maxii_lcell atoms.  So for maxii only init 0 is legal; dfflegalize then
+			// implements init-1 registers by inverting their D and Q (NOT-gate push-back).
+			string init = family_opt == "maxii" ? "0" : "01";
 			if (help_mode)
-				run("dfflegalize -cell $_DFFE_PN0P_ 01 [-cell $_SDFFCE_PP0P_ 01]", "(sclr cell only with -sclr)");
+				run("dfflegalize -cell $_DFFE_PN0P_ <init> [-cell $_SDFFCE_PP0P_ <init>]", "(sclr cell only with -sclr; <init> is 0 for maxii, else 01)");
 			else
-				run(string("dfflegalize -cell $_DFFE_PN0P_ 01") + (sclr ? " -cell $_SDFFCE_PP0P_ 01" : ""));
+				run(stringf("dfflegalize -cell $_DFFE_PN0P_ %s", init.c_str()) + (sclr ? stringf(" -cell $_SDFFCE_PP0P_ %s", init.c_str()) : ""));
 			run("techmap -map +/intel/common/ff_map.v");
 		}
 
