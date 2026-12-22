@@ -220,6 +220,60 @@ struct MaxiiPackPass : public Pass {
 			for (auto c : luts) module->remove(c);
 			for (auto c : ffs) module->remove(c);
 
+			// tri-state drivers: MAX II has tri-states only in its I/O cells, so a $_TBUF_ driving a
+			// module port becomes a maxii_io; a port that is also read (inout) is read through combout
+			IdString id_io = id("maxii_io"), p_datain = id("datain"), p_oe = id("oe"), p_padio = id("padio");
+			IdString k_bus_hold = id("bus_hold"), k_open_drain = id("open_drain_output");
+			std::vector<Cell*> tbufs;
+			for (auto cell : module->cells())
+				if (cell->type == ID($_TBUF_))
+					tbufs.push_back(cell);
+			for (auto tb : tbufs) {
+				SigBit y = tb->getPort(ID::Y);
+				if (y.wire == nullptr || !(y.wire->port_output || y.wire->port_input))
+					log_error("%s: tri-state driver %s drives %s, which is not a module port; MAX II has tri-states only on pins.\n",
+							tw.unescaped_str(module->name).c_str(), tw.unescaped_str(tb->name).c_str(), log_signal(y));
+				bool read_back = y.wire->port_input;
+				Cell *io = module->addCell(NEW_ID, id_io);
+				io->setParam(k_opmode, Const(read_back ? "bidir" : "output"));
+				io->setParam(k_bus_hold, Const("false"));
+				io->setParam(k_open_drain, Const("false"));
+				io->setPort(p_datain, tb->getPort(ID::A));
+				io->setPort(p_oe, tb->getPort(ID::E));
+				io->setPort(p_padio, y);
+				if (read_back) {
+					Wire *in = module->addWire(NEW_ID);
+					io->setPort(p_combout, in);
+					std::vector<std::tuple<Cell*, IdString, SigSpec>> rewired;
+					for (auto cell : module->cells()) {
+						if (cell == io || cell == tb)
+							continue;
+						for (auto &conn : cell->connections()) {
+							if (conn.first.in(p_combout, p_regout, p_cout, p_padio))
+								continue;
+							SigSpec sig = conn.second;
+							bool hit = false;
+							for (auto &bit : sig)
+								if (bit == y) { bit = in; hit = true; }
+							if (hit)
+								rewired.emplace_back(cell, conn.first, sig);
+						}
+					}
+					for (auto &r : rewired)
+						std::get<0>(r)->setPort(std::get<1>(r), std::get<2>(r));
+					std::vector<RTLIL::SigSig> conns = module->connections();
+					module->new_connections(std::vector<RTLIL::SigSig>());
+					for (auto &sc : conns) {
+						SigSpec rhs = sc.second;
+						for (auto &bit : rhs)
+							if (bit == y)
+								bit = in;
+						module->connect(sc.first, rhs);
+					}
+				}
+				module->remove(tb);
+			}
+
 			for (auto cell : module->cells())
 				if (cell->type != id_le && cell->type.begins_with("$"))
 					log_error("%s: cell %s of type %s can't be written to a MAX II VQM netlist.\n",
