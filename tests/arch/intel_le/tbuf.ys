@@ -1,0 +1,30 @@
+read_verilog <<EOT
+module bidir(input a, input en, inout io, output o);
+  assign io = en ? a : 1'bz;
+  assign o = io;
+endmodule
+
+module outonly(input a, input en, output y);
+  assign y = en ? a : 1'bz;
+endmodule
+EOT
+design -save read
+
+# -family maxii: a tri-state driver on a pin becomes a maxii_io; a pin that is also read is read through combout
+hierarchy -top bidir
+proc
+flatten
+synth_intel -family maxii -vqm /dev/null
+select -assert-count 0 t:$_TBUF_
+select -assert-count 1 t:maxii_io
+select -assert-count 1 t:maxii_io r:operation_mode=bidir %i
+select -assert-count 1 w:io %x:+[padio] t:maxii_io %i
+select -assert-count 1 w:o %x:+[combout] t:maxii_io %i
+
+design -load read
+hierarchy -top outonly
+proc
+flatten
+synth_intel -family maxii -vqm /dev/null
+select -assert-count 0 t:$_TBUF_
+select -assert-count 1 t:maxii_io r:operation_mode=output %i
